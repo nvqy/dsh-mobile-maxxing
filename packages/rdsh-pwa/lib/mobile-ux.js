@@ -85,7 +85,7 @@ export function apply(ctx, config) {
 		return (async function* () {
 			try {
 				for await (const chunk of next()) {
-					if (chunk.type === "text-delta" && chunk.text.length > 0) {
+					if (chunk.type === "text-delta" && typeof chunk.text === "string" && chunk.text.length > 0) {
 						const now = Date.now();
 						const tps = recordLiveToken(state.samples, now);
 						state.snapshot = tps === null ? null : { tps, updatedAt: now };

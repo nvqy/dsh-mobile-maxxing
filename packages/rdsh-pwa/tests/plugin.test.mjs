@@ -267,3 +267,9 @@ test("the service worker never caches live state", async () => {
 		"API answers must always come from the server");
 	assert.match(source, /request\.method !== "GET"/, "mutations are never intercepted");
 });
+
+test("the service worker caches serve-time markdown chunks", async () => {
+	const { routes } = mount({});
+	const source = (await call(routes.get("/sw.js"))).text;
+	assert.match(source, /"markdown-cjk\/"/, "CJK patches are static assets the shell may load offline");
+});

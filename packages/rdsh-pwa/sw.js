@@ -28,7 +28,7 @@ const SHELL_URL = new URL("./", SCOPE).href;
 const MANIFEST_URL = new URL("manifest.webmanifest", SCOPE).href;
 
 /** Paths, relative to the scope, whose responses are safe to serve from cache. */
-const STATIC_PREFIXES = ["assets/", "plugins/", "pwa/"];
+const STATIC_PREFIXES = ["assets/", "plugins/", "pwa/", "markdown-cjk/"];
 const STATIC_FILES = new Set(["favicon.svg", "favicon-dark.svg", "manifest.webmanifest"]);
 
 /** Never intercept these: the UI reads live state, terminal and HMR need sockets. */

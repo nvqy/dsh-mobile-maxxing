@@ -50,12 +50,20 @@ export function fromBase64Url(text) {
 	return Buffer.from(padded + "=".repeat((4 - (padded.length % 4)) % 4), "base64");
 }
 
-/** Write a file so a crash cannot leave a half-written state behind. */
+/**
+ * Write a file so a crash cannot leave a half-written state behind.
+ * @returns {boolean} whether the state was persisted.
+ */
 function writeJsonAtomically(file, value) {
-	mkdirSync(dirname(file), { recursive: true });
-	const temporary = `${file}.${process.pid}.tmp`;
-	writeFileSync(temporary, `${JSON.stringify(value, null, "\t")}\n`, { mode: 0o600 });
-	renameSync(temporary, file);
+	try {
+		mkdirSync(dirname(file), { recursive: true });
+		const temporary = `${file}.${process.pid}.tmp`;
+		writeFileSync(temporary, `${JSON.stringify(value, null, "\t")}\n`, { mode: 0o600 });
+		renameSync(temporary, file);
+		return true;
+	} catch {
+		return false;
+	}
 }
 
 /** Read JSON, or the fallback when the file is absent or unreadable. */
@@ -409,6 +417,8 @@ export class PushStore {
 	 */
 	constructor(file) {
 		this.file = file;
+		/** When false, subscriptions and VAPID keys stay in memory for this process only. */
+		this.persistable = true;
 		this.state = readJson(file, null) ?? { vapid: null, subscriptions: [] };
 		if (this.state.vapid === null || typeof this.state.vapid.publicKey !== "string") {
 			this.state.vapid = generateVapidKeys();
@@ -426,7 +436,8 @@ export class PushStore {
 	 * profile's subscriptions.
 	 */
 	save() {
-		writeJsonAtomically(this.file, this.state);
+		if (!this.persistable) return;
+		if (!writeJsonAtomically(this.file, this.state)) this.persistable = false;
 	}
 
 	/** Re-read the file, keeping this process's VAPID pair. */

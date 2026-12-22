@@ -192,6 +192,24 @@ test("push endpoints must be real https push services", () => {
 	assert.equal(store.add({ endpoint: "https://web.push.apple.com/abc", keys }, { origin: "https://app.example" }), 1);
 });
 
+test("a non-writable push state file keeps an in-memory store", () => {
+	const blocked = mkdtempSync(join(tmpdir(), "rdsh-pwa-"));
+	const file = join(blocked, "push.json");
+	mkdirSync(file, { recursive: true });
+	const store = new PushStore(file);
+	assert.equal(store.persistable, false, "a directory at the state path disables persistence");
+	const userAgent = createECDH("prime256v1");
+	userAgent.generateKeys();
+	const subscription = {
+		endpoint: "https://web.push.apple.com/abc",
+		keys: { p256dh: toBase64Url(userAgent.getPublicKey()), auth: toBase64Url(randomBytes(16)) },
+	};
+	assert.equal(store.add(subscription, { origin: "https://app.example" }), 1);
+	assert.equal(store.subscriptions().length, 1);
+	const again = new PushStore(file);
+	assert.equal(again.subscriptions().length, 0, "nothing was written to disk");
+});
+
 test("a broken push store does not stop the PWA routes", async () => {
 	// applyNotify opens a state file; when that throws, the rest of the plugin
 	// must still mount. Mount with a context whose file cannot be written.
@@ -216,6 +234,7 @@ test("a broken push store does not stop the PWA routes", async () => {
 	const ctx = {
 		inject: (deps, callback) => callback(scope),
 		get: (name) => services[name],
+		on: () => () => {},
 		effect: (fn) => scope.effect(fn),
 	};
 	// A directory where the state file should be makes the write fail.
@@ -233,6 +252,7 @@ test("a broken push store does not stop the PWA routes", async () => {
 	}
 	assert.ok(routes.has("/manifest.webmanifest"), "the PWA routes still mounted");
 	assert.ok(routes.has("/sw.js"));
+	assert.ok(routes.has("/api/rdsh-pwa/push/vapid"), "notify routes still mount with an in-memory push store");
 });
 
 test("payload shape is what the service worker reads", () => {
