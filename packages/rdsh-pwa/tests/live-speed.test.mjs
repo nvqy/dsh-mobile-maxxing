@@ -84,6 +84,25 @@ test("an ordinary stream publishes rate for its own session", async () => {
   assert.equal(JSON.parse(request(route, "GET", `${LIVE_SPEED_PATH}?sessionId=session-a`).body), null);
 });
 
+test("a malformed text-delta does not break the stream hook", async () => {
+  const { routes, streamHook } = mount();
+  const route = routes.get(LIVE_SPEED_PATH);
+  async function* source() {
+    yield { type: "text-delta" };
+    yield { type: "text-delta", text: "a" };
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    yield { type: "text-delta", text: "b" };
+  }
+  const iterator = streamHook({ provider: "any-provider", sessionId: "session-malformed" }, source)[Symbol.asyncIterator]();
+  assert.deepEqual((await iterator.next()).value, { type: "text-delta" });
+  assert.deepEqual((await iterator.next()).value, { type: "text-delta", text: "a" });
+  assert.deepEqual((await iterator.next()).value, { type: "text-delta", text: "b" });
+  const live = request(route, "GET", `${LIVE_SPEED_PATH}?sessionId=session-malformed`);
+  assert.equal(live.status, 200);
+  assert.ok(JSON.parse(live.body).tps > 0);
+  await iterator.next();
+});
+
 test("throttling the readout to listed providers passes others through", async () => {
   const { routes, streamHook } = mount({ liveSpeedProviders: ["fast"] });
   const route = routes.get(LIVE_SPEED_PATH);

@@ -8,7 +8,7 @@
 
 import assert from "node:assert/strict";
 import { createDecipheriv, createECDH, hkdfSync, randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -192,6 +192,37 @@ test("push endpoints must be real https push services", () => {
 	assert.equal(store.add({ endpoint: "https://web.push.apple.com/abc", keys }, { origin: "https://app.example" }), 1);
 });
 
+test("a non-writable push state file keeps an in-memory store", () => {
+	const blocked = mkdtempSync(join(tmpdir(), "rdsh-pwa-"));
+	const file = join(blocked, "push.json");
+	mkdirSync(file, { recursive: true });
+	const store = new PushStore(file);
+	assert.equal(store.persistable, false, "a directory at the state path disables persistence");
+	const userAgent = createECDH("prime256v1");
+	userAgent.generateKeys();
+	const subscription = {
+		endpoint: "https://web.push.apple.com/abc",
+		keys: { p256dh: toBase64Url(userAgent.getPublicKey()), auth: toBase64Url(randomBytes(16)) },
+	};
+	assert.equal(store.add(subscription, { origin: "https://app.example" }), 1);
+	assert.equal(store.subscriptions().length, 1);
+	const again = new PushStore(file);
+	assert.equal(again.subscriptions().length, 0, "nothing was written to disk");
+});
+
+test("reload does not clobber in-memory subscriptions when persistence failed", () => {
+	const file = join(mkdtempSync(join(tmpdir(), "rdsh-pwa-")), "push.json");
+	const store = new PushStore(file);
+	const userAgent = createECDH("prime256v1");
+	userAgent.generateKeys();
+	const keys = { p256dh: toBase64Url(userAgent.getPublicKey()), auth: toBase64Url(randomBytes(16)) };
+	assert.equal(store.add({ endpoint: "https://web.push.apple.com/a", keys }, { origin: "https://app.example" }), 1);
+	store.persistable = false;
+	assert.equal(store.add({ endpoint: "https://web.push.apple.com/b", keys }, { origin: "https://app.example" }), 2);
+	assert.equal(JSON.parse(readFileSync(file, "utf8")).subscriptions.length, 1, "only the first subscription was written");
+	assert.equal(store.subscriptions().length, 2, "reload must not replace memory with stale disk state");
+});
+
 test("a broken push store does not stop the PWA routes", async () => {
 	// applyNotify opens a state file; when that throws, the rest of the plugin
 	// must still mount. Mount with a context whose file cannot be written.
@@ -216,6 +247,7 @@ test("a broken push store does not stop the PWA routes", async () => {
 	const ctx = {
 		inject: (deps, callback) => callback(scope),
 		get: (name) => services[name],
+		on: () => () => {},
 		effect: (fn) => scope.effect(fn),
 	};
 	// A directory where the state file should be makes the write fail.
@@ -233,6 +265,7 @@ test("a broken push store does not stop the PWA routes", async () => {
 	}
 	assert.ok(routes.has("/manifest.webmanifest"), "the PWA routes still mounted");
 	assert.ok(routes.has("/sw.js"));
+	assert.ok(routes.has("/api/rdsh-pwa/push/vapid"), "notify routes still mount with an in-memory push store");
 });
 
 test("payload shape is what the service worker reads", () => {
