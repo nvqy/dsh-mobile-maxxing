@@ -442,6 +442,7 @@ export class PushStore {
 
 	/** Re-read the file, keeping this process's VAPID pair. */
 	reload() {
+		if (!this.persistable) return;
 		const fresh = readJson(this.file, null);
 		if (fresh !== null && typeof fresh === "object" && Array.isArray(fresh.subscriptions)) {
 			this.state.subscriptions = fresh.subscriptions;

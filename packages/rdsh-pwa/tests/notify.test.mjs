@@ -8,7 +8,7 @@
 
 import assert from "node:assert/strict";
 import { createDecipheriv, createECDH, hkdfSync, randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -208,6 +208,19 @@ test("a non-writable push state file keeps an in-memory store", () => {
 	assert.equal(store.subscriptions().length, 1);
 	const again = new PushStore(file);
 	assert.equal(again.subscriptions().length, 0, "nothing was written to disk");
+});
+
+test("reload does not clobber in-memory subscriptions when persistence failed", () => {
+	const file = join(mkdtempSync(join(tmpdir(), "rdsh-pwa-")), "push.json");
+	const store = new PushStore(file);
+	const userAgent = createECDH("prime256v1");
+	userAgent.generateKeys();
+	const keys = { p256dh: toBase64Url(userAgent.getPublicKey()), auth: toBase64Url(randomBytes(16)) };
+	assert.equal(store.add({ endpoint: "https://web.push.apple.com/a", keys }, { origin: "https://app.example" }), 1);
+	store.persistable = false;
+	assert.equal(store.add({ endpoint: "https://web.push.apple.com/b", keys }, { origin: "https://app.example" }), 2);
+	assert.equal(JSON.parse(readFileSync(file, "utf8")).subscriptions.length, 1, "only the first subscription was written");
+	assert.equal(store.subscriptions().length, 2, "reload must not replace memory with stale disk state");
 });
 
 test("a broken push store does not stop the PWA routes", async () => {
